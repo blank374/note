@@ -1,0 +1,89 @@
+以下是为您整理的将 **LLM+RAG 论文方法**与 **`generatestcode` 开源项目**结合的架构方案说明文档（Markdown 格式）。你可以直接将其保存为 `.md` 文件使用。
+
+---
+
+# 基于 RAG 与 模板引擎的 IEC 61131-3 组件自动化生成方案
+
+## 1. 项目背景
+
+当前的工业控制代码生成存在两个主要挑战：
+
+1. **大模型幻觉**：LLM 在生成严格的 PLC 语法（如变量声明区）时容易出错。
+2. **私有库缺失**：标准 LLM 不了解特定企业的专有功能块（FB）库。
+
+本方案将 **RAG（检索增强生成）** 的语义理解能力与 **`generatestcode`** 的结构化封装能力相结合，实现从自然语言需求到标准组件库的自动化生产。
+
+---
+
+## 2. 联合架构设计
+
+系统分为三层架构：**感知层 (LLM+RAG)**、**转换层 (Schema Mapping)** 和 **执行层 (Template Engine)**。
+
+### 2.1 感知层：逻辑推理与知识检索
+
+* **输入**：自然语言描述（例如：“设计一个具有高低限位报警和手动/自动切换功能的电机控制块”）。
+* **RAG 动作**：从向量数据库中检索相关的工业标准（如 IEC 61131-3）或企业内部类似的 FB 定义文档。
+* **LLM 任务**：
+* 分析控制逻辑步骤。
+* 定义必要的输入（Inputs）、输出（Outputs）和中间变量（Static Variables）。
+* 编写核心算法的 ST 代码片段（Snippet）。
+
+
+
+### 2.2 转换层：结构化中间表示 (JSON)
+
+感知层不直接输出最终文件，而是输出一个符合 `generatestcode` 规范的 JSON 对象，确保数据的确定性。
+
+```json
+{
+  "fb_name": "Motor_Control_Advanced",
+  "variables": {
+    "input": [
+      {"name": "i_Start", "type": "BOOL", "desc": "启动信号"},
+      {"name": "i_AutoMode", "type": "BOOL", "desc": "自动模式切换"}
+    ],
+    "output": [
+      {"name": "q_Run", "type": "BOOL", "desc": "运行输出"},
+      {"name": "q_Error", "type": "BOOL", "desc": "故障报警"}
+    ]
+  },
+  "logic_body": "// 这里是由 LLM 生成的核心逻辑片段\nIF i_AutoMode THEN\n  q_Run := i_Start;\nEND_IF;"
+}
+
+```
+
+### 2.3 执行层：语法封装 (generatestcode)
+
+使用 `generatestcode` 项目中的 Python 脚本作为底层引擎：
+
+* **模板填充**：将 JSON 中的变量自动填入 `VAR_INPUT`、`VAR_OUTPUT` 区块。
+* **格式校验**：强制执行缩进、分号结尾等语法规范。
+* **文件导出**：生成标准的 `.st` 文件或 XML 文件，确保能直接导入 OpenPLC、CODESYS 或 TIA Portal。
+
+---
+
+## 3. 工作流 (Workflow)
+
+1. **知识库构建**：将开源库（如 OSCAT）和项目历史文档向量化。
+2. **提示词增强**：使用论文中的提示词技术，要求 LLM 按特定的 JSON 格式返回组件定义。
+3. **脚本调用**：Python 后台接收 JSON，通过 `generatestcode` 逻辑生成组件代码。
+4. **编译验证**：将生成的 ST 代码送入编译器测试，若失败则将错误信息反馈给 LLM 进行迭代（Self-Correction）。
+
+---
+
+## 4. 结合后的核心优势
+
+| 优势特性 | 描述 |
+| --- | --- |
+| **语法零误差** | 复杂的 PLC 声明头由 `generatestcode` 模板生成，避开了 LLM 的随机性。 |
+| **高度复用性** | 生成的是标准的 `FUNCTION_BLOCK`（组件），而不是零散的代码段，方便后续项目调用。 |
+| **知识对齐** | 借助 RAG，生成的组件能精准符合企业内部的命名规范和算法标准。 |
+| **自动化链条** | 实现了从“工程师一句话”到“PLC 工程文件”的闭环。 |
+
+---
+
+## 5. 实施建议 (Implementation)
+
+1. **接口改造**：修改 `generatestcode` 的 `main.py`，使其支持从 `sys.argv` 或 `api_request` 接收变量字典。
+2. **Prompt 调优**：在 System Prompt 中加入针对 `generatestcode` 支持的数据类型的约束（如：仅限 REAL, INT, BOOL, TIME）。
+3. **向量数据库**：建议使用 FAISS 或 ChromaDB 存储功能块的接口定义。
